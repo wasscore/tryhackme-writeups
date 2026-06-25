@@ -1,0 +1,208 @@
+# TryHackMe - mKingdom Write-up
+
+## Overview
+
+This was my first completed TryHackMe room and one of the first machines where I managed to get root by myself. The room is rated Easy, but it still taught me a lot about enumeration, web applications, lateral movement, and privilege escalation.
+
+One thing I learned from this room is that enumeration is everything. Several times I thought I was stuck, but every time the answer was already there and I just needed to look harder.
+
+---
+
+## Nmap Scan
+
+I started with an Nmap scan and found that only one port was open:
+
+* Port 85 (HTTP)
+
+After visiting the website, there was not much information available, so I started enumerating directories.
+
+Eventually I found:
+
+```
+/app
+```
+
+Inside the application I found a login page.
+
+---
+
+## Initial Access
+
+The login page looked simple, so I started testing common usernames and passwords.
+
+After trying multiple combinations, I successfully logged in using:
+
+```
+Username: admin
+Password: password
+```
+
+This was actually one of the hardest parts for me because I almost gave up before finding it.
+
+### Lesson Learned
+
+Always try common usernames and passwords.
+
+Sometimes we overthink things and start looking for complex vulnerabilities while the answer is something simple. I was close to moving on, but after continuing to test combinations I finally got access.
+
+Don't give up too early.
+
+---
+
+## File Upload Vulnerability
+
+After logging in, I found a file manager with an upload feature.
+
+I tried uploading a PHP reverse shell but the upload was blocked.
+
+After researching the CMS, I discovered the application was using Concrete5.
+
+I learned that administrators can define allowed file extensions. Since I had admin access, I modified the allowed extensions and added PHP.
+
+After that I uploaded my shell and gained initial access as:
+
+```
+www-data
+```
+
+---
+
+## Enumeration as www-data
+
+Once I had access to the machine, I started searching for sensitive files.
+
+I found:
+
+```
+/var/www/html/app/castle/application/config/database.php
+```
+
+Inside this file I discovered database credentials belonging to the user:
+
+```
+toad
+```
+
+I used those credentials to switch users.
+
+---
+
+## Lateral Movement
+
+While enumerating as Toad, I discovered an environment variable containing an encoded value.
+
+After decoding it, I recovered Mario's password and switched to the Mario account.
+
+At this point I found:
+
+```
+/home/mario/user.txt
+```
+
+However, the file permissions prevented me from reading it directly.
+
+---
+
+## Privilege Escalation
+
+To continue my privilege escalation process, I ran LinPEAS and discovered an interesting finding:
+
+```
+/etc/hosts was writable
+```
+
+I then used pspy to monitor running processes and cron jobs.
+
+Eventually I discovered a cron job that repeatedly downloaded and executed a script:
+
+```
+curl mkingdom.thm:85/app/castle/application/counter.sh
+```
+
+This immediately looked interesting.
+
+Since I could modify DNS resolution through /etc/hosts, I pointed:
+
+```
+mkingdom.thm
+```
+
+to my own machine.
+
+I then hosted a modified version of counter.sh on my machine using Python's web server.
+
+My terminal showed the cron job continuously requesting the file:
+
+```
+GET /app/castle/application/counter.sh HTTP/1.1
+```
+
+every minute.
+
+The requests looked like this:
+
+```
+10.129.133.117 - - [23/Jun/2026 13:24:01] "GET /app/castle/application/counter.sh HTTP/1.1" 200 -
+10.129.133.117 - - [23/Jun/2026 13:25:01] "GET /app/castle/application/counter.sh HTTP/1.1" 200 -
+10.129.133.117 - - [23/Jun/2026 13:26:01] "GET /app/castle/application/counter.sh HTTP/1.1" 200 -
+```
+
+Seeing these requests confirmed that the root cron job was downloading my file.
+
+Once the cron job executed the script, I obtained root access.
+
+---
+
+## Root Flag Issue
+
+Even after getting root access, I had one final problem.
+
+When I checked the flags using:
+
+```
+file root.txt
+file user.txt
+```
+
+they were identified as ASCII text files, but I still had trouble displaying the contents normally.
+
+To view the flags, I used:
+
+```
+strings root.txt
+strings user.txt
+```
+
+which allowed me to read them successfully.
+
+This was a small issue, but it taught me another useful trick.
+
+---
+
+## What I Learned
+
+* Enumeration is the most important phase.
+* Common credentials should always be tested.
+* Don't ignore simple passwords.
+* Researching the CMS can reveal useful attack paths.
+* LinPEAS and pspy are extremely useful during privilege escalation.
+* Writable system files can sometimes lead to privilege escalation opportunities.
+* If something doesn't work, keep trying different approaches before giving up.
+
+---
+
+## Final Thoughts
+
+This was my first completed TryHackMe write-up and one of the most enjoyable rooms I have done so far.
+
+The biggest lesson I learned was persistence. The login credentials were simple, and I almost missed them because I assumed the challenge would be harder. From now on I will always test common usernames and passwords before moving on.
+
+Overall, mKingdom was a great room for practicing:
+
+* Enumeration
+* Web exploitation
+* Credential discovery
+* Lateral movement
+* Privilege escalation
+
+Thanks for reading.
